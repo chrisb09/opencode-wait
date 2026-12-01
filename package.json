@@ -34,10 +34,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "npm run build && npm run test:built",
-    "test:built": "node --test test/wait-tool.test.js test/plugin-entry.test.js test/wait-features.test.js",
+    "test:built": "node --test test/wait-tool.test.js test/plugin-entry.test.js test/wait-features.test.js test/v2-entry.test.js",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
+    "@opencode/plugin": "^2.2.6",
     "@types/node": "^24.10.1",
     "typescript": "^5.0.0"
   },

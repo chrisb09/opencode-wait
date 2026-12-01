@@ -1,7 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import WaitPlugin, { WaitPlugin as NamedWaitPlugin, createWaitPlugin, createWaitTool } from "../dist/index.js"
+import WaitPluginEntry, {
+  WaitPlugin as NamedWaitPlugin,
+  createWaitPlugin,
+  createWaitTool,
+} from "../dist/index.js"
 
 function createContext() {
   return {
@@ -28,8 +32,13 @@ test("wait plugin entry registers only the wait tool", async () => {
   })
 
   assert.equal(typeof createWaitTool, "function")
-  assert.equal(typeof WaitPlugin, "function")
-  assert.equal(NamedWaitPlugin, WaitPlugin)
+  assert.equal(typeof NamedWaitPlugin, "function")
+  // Dual V1+V2 entrypoint: V2 loads `setup`, V1 (>= 1.18.29) calls `server()`.
+  assert.equal(typeof WaitPluginEntry, "object")
+  assert.equal(WaitPluginEntry.id, "wait")
+  assert.equal(typeof WaitPluginEntry.setup, "function")
+  assert.equal(typeof WaitPluginEntry.server, "function")
+  assert.equal(WaitPluginEntry.server, NamedWaitPlugin)
   assert.deepEqual(Object.keys(hooks.tool ?? {}), ["wait"])
   assert.equal(typeof hooks.tool.wait.execute, "function")
 })

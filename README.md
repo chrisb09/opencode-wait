@@ -92,15 +92,16 @@ The model immediately receives the exit code and proceeds with analysis.
 
 ## Usage in Code
 
-Default export is the OpenCode plugin function:
+The default export is a dual OpenCode V1+V2 plugin definition. OpenCode V2 loads `setup(ctx)`; OpenCode V1 (>= 1.18.29) calls `server()`:
 
 ```typescript
 import WaitPlugin from "opencode-wait"
 
 export default WaitPlugin
+// { id: "wait", setup, server }
 ```
 
-For tests or custom runners, customize seams using `createWaitPlugin`:
+For tests or custom runners, customize seams using `createWaitPlugin` (V1 shape):
 
 ```typescript
 import { createWaitPlugin } from "opencode-wait"
@@ -109,6 +110,19 @@ export default createWaitPlugin({
   sleep: async () => {},
   enablePort: true,
 })
+```
+
+On OpenCode V2, the same options can be passed through the plugin entry in `opencode.json(c)`:
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "/home/christian/git/opencode-wait",
+      "options": { "enablePort": true, "pollIntervalMs": 5000 }
+    }
+  ]
+}
 ```
 
 ---

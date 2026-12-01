@@ -5,6 +5,41 @@ import { waitForFileSentinel } from "./file-watcher.js"
 export { computeSessionPort }
 export type { WakeServerResult }
 
+export const WAIT_TOOL_DESCRIPTION = "Use for unattended/background waits (Slurm jobs, background processes, cooldowns) with 0% CPU. Can be woken up by external programs in two ways: 1) HTTP signal: an external job runs 'curl -s http://<host>:<port>/wake?token=<sessionID>&exitCode=0' (port defaults to 40000 + hash(sessionID) % 4096, and connection details are written to .opencode/wait-<sessionID>.json during wait). 2) Sentinel file: pass file: 'job.done' and have the job run 'echo $? > job.done' upon completion. Also ends on user message, context cancellation, or seconds timeout."
+
+// In-process user message registry, shared by the V1 chat.message hook and the
+// V2 prompt hook / synthetic event subscription so either host can wake waits.
+const sessionMessageListeners = new Map<string, Set<(msg: UserMessageObservation) => void>>()
+
+export function notifySessionUserMessage(sessionID: string, msg: UserMessageObservation) {
+  const listeners = sessionMessageListeners.get(sessionID)
+  if (listeners) {
+    for (const listener of listeners) {
+      try {
+        listener(msg)
+      } catch {}
+    }
+  }
+}
+
+export function subscribeSessionUserMessage(
+  sessionID: string,
+  callback: (msg: UserMessageObservation) => void
+): () => void {
+  let set = sessionMessageListeners.get(sessionID)
+  if (!set) {
+    set = new Set()
+    sessionMessageListeners.set(sessionID, set)
+  }
+  set.add(callback)
+  return () => {
+    set?.delete(callback)
+    if (set && set.size === 0) {
+      sessionMessageListeners.delete(sessionID)
+    }
+  }
+}
+
 export type WaitToolInput = {
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -37,6 +72,12 @@ type SessionMessage = {
     }
   }
   parts?: unknown[]
+  // V2 flat session messages: { id, type: "user" | "synthetic", time: { created } }
+  id?: unknown
+  type?: unknown
+  time?: {
+    created?: unknown
+  }
 }
 
 export type UserMessageObservation = {
@@ -75,15 +116,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function toUserMessageObservation(message: SessionMessage): UserMessageObservation | undefined {
-  const info = message.info
-  if (info?.role !== "user") return undefined
-  if (typeof info.id !== "string" || info.id.length === 0) return undefined
+  // V1 host shape: { info: { id, role, time }, parts }
+  if (message.info && typeof message.info === "object") {
+    if (message.info.role !== "user") return undefined
+    if (typeof message.info.id !== "string" || message.info.id.length === 0) return undefined
 
-  const created = typeof info.time?.created === "number" && Number.isFinite(info.time.created)
-    ? info.time.created
-    : undefined
-  const synthetic = (message.parts ?? []).some((part) => isRecord(part) && part.synthetic === true)
-  return { id: info.id, created, synthetic }
+    const created =
+      typeof message.info.time?.created === "number" && Number.isFinite(message.info.time.created)
+        ? message.info.time.created
+        : undefined
+    const synthetic = (message.parts ?? []).some((part) => isRecord(part) && part.synthetic === true)
+    return { id: message.info.id, created, synthetic }
+  }
+
+  // V2 flat shape: { id, type: "user" | "synthetic", time: { created } }
+  if (typeof message.id === "string" && message.id.length > 0) {
+    if (message.type !== "user" && message.type !== "synthetic") return undefined
+    const created =
+      typeof message.time?.created === "number" && Number.isFinite(message.time.created)
+        ? message.time.created
+        : undefined
+    return { id: message.id, created, synthetic: message.type === "synthetic" }
+  }
+
+  return undefined
 }
 
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {

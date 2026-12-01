@@ -1,35 +1,14 @@
 import type { Plugin } from "@opencode-ai/plugin"
-import { createWaitTool, type WaitToolInput, type UserMessageObservation } from "./wait-tool.js"
-
-const WAIT_TOOL_DESCRIPTION = "Use for unattended/background waits (Slurm jobs, background processes, cooldowns) with 0% CPU. Can be woken up by external programs in two ways: 1) HTTP signal: an external job runs 'curl -s http://<host>:<port>/wake?token=<sessionID>&exitCode=0' (port defaults to 40000 + hash(sessionID) % 4096, and connection details are written to .opencode/wait-<sessionID>.json during wait). 2) Sentinel file: pass file: 'job.done' and have the job run 'echo $? > job.done' upon completion. Also ends on user message, context cancellation, or seconds timeout."
-
-const sessionMessageListeners = new Map<string, Set<(msg: UserMessageObservation) => void>>()
-
-function notifySessionUserMessage(sessionID: string, msg: UserMessageObservation) {
-  const listeners = sessionMessageListeners.get(sessionID)
-  if (listeners) {
-    for (const listener of listeners) {
-      try {
-        listener(msg)
-      } catch {}
-    }
-  }
-}
-
-function subscribeSessionUserMessage(sessionID: string, callback: (msg: UserMessageObservation) => void): () => void {
-  let set = sessionMessageListeners.get(sessionID)
-  if (!set) {
-    set = new Set()
-    sessionMessageListeners.set(sessionID, set)
-  }
-  set.add(callback)
-  return () => {
-    set?.delete(callback)
-    if (set && set.size === 0) {
-      sessionMessageListeners.delete(sessionID)
-    }
-  }
-}
+import type { Plugin as V2Plugin } from "@opencode/plugin"
+import {
+  createWaitTool,
+  notifySessionUserMessage,
+  subscribeSessionUserMessage,
+  WAIT_TOOL_DESCRIPTION,
+  type WaitToolInput,
+  type UserMessageObservation,
+} from "./wait-tool.js"
+import { setup } from "./v2.js"
 
 export { createWaitTool }
 export type { WaitToolInput, UserMessageObservation }
@@ -63,4 +42,8 @@ export function createWaitPlugin(waitInput: WaitToolInput = {}): Plugin {
 
 export const WaitPlugin: Plugin = createWaitPlugin()
 
-export default WaitPlugin
+// Dual V1+V2 entrypoint: OpenCode V2 loads `setup(ctx)`, OpenCode V1 (>= 1.18.29)
+// calls `server()` and receives the V1 hooks above.
+const server = WaitPlugin
+
+export default { id: "wait", setup, server } satisfies V2Plugin.Plugin & { server: typeof server }
